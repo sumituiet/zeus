@@ -1,0 +1,55 @@
+services:
+  ollama:
+    image: ollama/ollama:latest
+    container_name: zeus-ollama
+    volumes:
+      - ollama_data:/root/.ollama
+    ports:
+      - "11434:11434"
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 15s
+      timeout: 10s
+      start_period: 60s
+      retries: 8
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: zeus-web
+    ports:
+      - "3000:3000"
+    volumes:
+      - app_data:/data
+      - model_data:/models
+    environment:
+      - OLLAMA_HOST=http://ollama:11434
+      - LLM_MODEL=${LLM_MODEL:-phi4-mini}
+      - EMBED_MODEL=${EMBED_MODEL:-nomic-embed-text}
+      - USE_LANGGRAPH=${USE_LANGGRAPH:-true}
+      - DB_PATH=/data/app.db
+      - WHISPER_MODEL_PATH=/models/whisper/ggml-base.en.bin
+      - PIPER_VOICE_PATH=/models/piper/en_US-lessac-medium.onnx
+      - PIPER_VOICE_JSON=/models/piper/en_US-lessac-medium.onnx.json
+    depends_on:
+      ollama:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/"]
+      interval: 30s
+      timeout: 10s
+      start_period: 120s
+      retries: 5
+
+volumes:
+  ollama_data:
+  app_data:
+  model_data:
