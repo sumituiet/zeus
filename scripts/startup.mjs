@@ -16,24 +16,31 @@ const LLM_MODEL = process.env.LLM_MODEL || 'phi4-mini';
 const EMBED_MODEL = process.env.EMBED_MODEL || 'nomic-embed-text';
 const MIN_WHISPER_MODEL_BYTES = 100 * 1024 * 1024; // base.en is ~140MB
 
-function downloadFile(url, dest) {
+function downloadFile(url, dest, redirectCount = 0) {
   return new Promise((resolve, reject) => {
     console.log(`Downloading ${url} -> ${dest}`);
     const dir = path.dirname(dest);
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
 
     const file = fs.createWriteStream(dest);
-    const get = url.startsWith('https') ? https.get : http.get;
+    const requestUrl = new URL(url);
+    const get = requestUrl.protocol === 'https:' ? https.get : http.get;
 
-    get(url, (response) => {
+    get(requestUrl, (response) => {
       if (response.statusCode >= 300 && response.statusCode < 400 && response.headers.location) {
+        if (redirectCount > 10) {
+          file.close();
+          if (fs.existsSync(dest)) fs.unlinkSync(dest);
+          return reject(new Error(`Too many redirects while downloading ${url}`));
+        }
+        const redirectedUrl = new URL(response.headers.location, requestUrl).toString();
         file.close();
-        fs.unlinkSync(dest);
-        return downloadFile(response.headers.location, dest).then(resolve).catch(reject);
+        if (fs.existsSync(dest)) fs.unlinkSync(dest);
+        return downloadFile(redirectedUrl, dest, redirectCount + 1).then(resolve).catch(reject);
       }
       if (response.statusCode !== 200) {
         file.close();
-        fs.unlinkSync(dest);
+        if (fs.existsSync(dest)) fs.unlinkSync(dest);
         return reject(new Error(`HTTP ${response.statusCode} for ${url}`));
       }
       const total = parseInt(response.headers['content-length'] || '0', 10);
